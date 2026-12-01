@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -32,6 +35,8 @@ import org.json.JSONObject
 import java.util.Locale
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 
@@ -46,6 +51,7 @@ class MainActivity: ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun App() {
     val ctx= LocalContext.current
+    val focusManager=LocalFocusManager.current
     val prefs=ctx.getSharedPreferences("yar_moallem",0)
     val securePrefs=remember { createSecurePreferences(ctx) }
     var students by remember { mutableStateOf(loadStudents(prefs.getString("students","[]") ?: "[]")) }
@@ -216,24 +222,41 @@ class MainActivity: ComponentActivity() {
                     columns.forEach{c->
                         val currentScore=st.scores[c.name]
                         var v by remember(st.studentNumber,st.name,st.clazz,st.subject,c.name,currentScore){mutableStateOf(currentScore?.toString().orEmpty())}
-                        OutlinedTextField(
-                            value=v,
-                            onValueChange={input->
-                                val normalized=normalizeScoreInput(input)
-                                v=if(input.isBlank()) "" else normalized.ifBlank{input}
-                                val n=normalized.toFloatOrNull()
-                                if(input.isBlank()) {
+                        val saveScore:()->Unit = {
+                            val normalized=normalizeScoreInput(v)
+                            val n=normalized.toFloatOrNull()
+                            when {
+                                v.isBlank() -> {
                                     if(currentScore!=null) {
                                         val updated=students.map{row->if(row.studentNumber==st.studentNumber&&row.clazz==st.clazz&&row.subject==st.subject)row.copy(scores=row.scores-c.name)else row}
-                                        if(persist(updated)) students=updated else v=currentScore.toString()
+                                        if(persist(updated)) {
+                                            students=updated
+                                            snackbar="نمره حذف و تغییرات ذخیره شد."
+                                        } else v=currentScore.toString()
                                     }
-                                } else if(n!=null&&n in 0f..c.max) {
-                                    val updated=students.map{row->if(row.studentNumber==st.studentNumber&&row.clazz==st.clazz&&row.subject==st.subject)row.copy(scores=row.scores+(c.name to n))else row}
-                                    if(persist(updated)) students=updated else v=currentScore?.toString().orEmpty()
                                 }
-                            },
+                                n!=null&&n in 0f..c.max -> {
+                                    val updated=students.map{row->if(row.studentNumber==st.studentNumber&&row.clazz==st.clazz&&row.subject==st.subject)row.copy(scores=row.scores+(c.name to n))else row}
+                                    if(persist(updated)) {
+                                        students=updated
+                                        snackbar="نمره ثبت و ذخیره شد."
+                                    } else v=currentScore?.toString().orEmpty()
+                                }
+                                else -> {
+                                    v=currentScore?.toString().orEmpty()
+                                    snackbar="نمره باید عددی بین صفر و ${bidiLtr(c.max.toString())} باشد."
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value=v,
+                            onValueChange={input->v=normalizeScoreInput(input)},
                             label={Text(c.name+" (از "+bidiLtr(c.max.toString())+")")},
                             singleLine=true,
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal,imeAction=ImeAction.Done),
+                            keyboardActions=KeyboardActions(onDone={saveScore();focusManager.clearFocus()}),
+                            trailingIcon={IconButton(onClick={saveScore();focusManager.clearFocus()}){Icon(Icons.Default.Check,"ثبت نمره")}},
+                            supportingText={if(v!=currentScore?.toString().orEmpty()) Text("برای ذخیره، علامت تأیید یا پایان صفحه‌کلید را بزنید.")},
                             textStyle=MaterialTheme.typography.bodyLarge.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Ltr),
                             modifier=Modifier.fillMaxWidth()
                         )
@@ -839,7 +862,7 @@ fun normalizeDigits(s:String):String { val p="۰۱۲۳۴۵۶۷۸۹";val a="٠١�
 fun normalizeScoreInput(value:String):String = normalizeDigits(value).replace("٫",".").replace("٬","").replace("،",".").replace(",",".").trim()
 fun bidiLtr(value:String):String = "\u2066"+value+"\u2069"
 fun bidiNumbers(value:String):String {
-    val pattern=Regex("[0-9۰-۹٠-٩]+(?:[.,٫٬][0-9۰-۹٠-٩]+)*")
+    val pattern=Regex("[+-]?[0-9۰-۹٠-٩]+(?:[.,٫٬/:-][0-9۰-۹٠-٩]+)*(?:[%٪])?")
     return pattern.replace(value) { match ->
         val before=value.getOrNull(match.range.first-1)
         val after=value.getOrNull(match.range.last+1)
