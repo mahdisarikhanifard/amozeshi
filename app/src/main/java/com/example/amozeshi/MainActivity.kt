@@ -960,6 +960,13 @@ fun parseBackup(raw:String):BackupSnapshot {
         ScoreColumn(name)
     }
     require(parsedColumns.map{it.name}.distinct().size==parsedColumns.size) {"نام ستون‌های نمره تکراری است"}
+    val columnsByName=parsedColumns.associateBy{it.name}
+    parsedStudents.forEach { student ->
+        student.scores.forEach { (columnName,score) ->
+            val column=columnsByName[columnName] ?: throw IllegalArgumentException("یکی از نمرات به ستون تعریف‌نشده اشاره می‌کند")
+            require(score in 0f..column.max) {"یکی از نمرات خارج از محدوده ستون مربوط است"}
+        }
+    }
     val attendance=if(root.has("attendance")) root.optJSONObject("attendance") ?: throw IllegalArgumentException("ساختار حضور و غیاب در فایل پشتیبان معتبر نیست") else JSONObject()
     val dateKeys=attendance.keys()
     while(dateKeys.hasNext()) {
